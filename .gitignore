@@ -5,3 +5,15 @@ __pycache__
 *.npz
 Plan.md
 INTERFACES.md
+
+# Keep fresh research runs and personal training data out of Git.
+/run/
+/data/
+/latent_data/
+/checkpoints/
+*.pt
+!weights/*.pt
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+*.pyc

@@ -42,6 +42,7 @@ def collect_episode(episode, output_dir):
     env = gym.make("CarRacing-v3", continuous=True)
 
     observation, info = env.reset(seed=episode)
+    env.action_space.seed(71000 + episode)
 
     frames = []
     actions = []

@@ -1,95 +1,87 @@
-# Learning Compact Predictive World Models for Visual Control
+# World Models · CarRacing
 
-A visual world-modeling project for the CarRacing environment focused on learning compact representations, predicting future latent states, and making those predictions easier to visualize and interpret.
+**Does learning to predict the next frame help a car steer?**
 
-The project follows this pipeline:
+On 12 held-out tracks, a controller with learned memory averaged **406.1 points**, compared with **226.2** from the current image alone. The memory controller won 8 of 12 comparisons. Its worst drive scored just 55.6.
 
-**pixels → VAE → MDN-RNN → controller**
+[Open the experiment in Colab](https://colab.research.google.com/github/bhargav-chataut/world_model_2018/blob/main/notebooks/Drive_and_predict.ipynb) · [Run locally](#run-locally) · [Read the protocol](EXPERIMENT.md) · [Inspect every drive](results/driving_test.csv)
 
-## Project goal
+![A 1, 5 and 10 step comparison of the real road, the VAE reconstruction, the original LSTM and the MDN-RNN on track 8008](assets/forecast_90.png)
 
-The goal is to study how an agent can compress visual observations into a compact latent representation, learn how that latent state changes over time under different actions, and use those predictions for sequential decision-making.
+On track 8008 the road straightens. The original LSTM keeps predicting a bend. The mixture model follows the change. The [second example](assets/forecast_50.png) shows a failure where simply keeping the last encoded state works better than either model.
 
-A key focus is interpretability: predicted latent states can be decoded back into images and compared with actual future observations, making it possible to inspect where the model predicts well and where errors accumulate.
+## Results
 
-## Current progress
+![Forecast error by horizon and controller return on the same twelve tracks](assets/benchmark.png)
 
-- [x] Collect CarRacing trajectories
-- [x] Train/validation dataset pipeline
-- [x] Convolutional VAE
-- [x] VAE checkpointing and reconstruction evaluation
-- [ ] MDN-RNN latent dynamics model
-- [ ] Controller
-- [ ] Multi-step latent rollouts and evaluation
+### Predicting the road
 
-## VAE results
+Each model gets 32 frames of history and the next ten recorded actions. After the last observation, each prediction feeds the next step. The table shows mean squared error in the 32-dimensional VAE representation on **360 moving windows** from 12 tracks. Lower is better.
 
-The VAE compresses each **64×64 RGB frame** into a **32-dimensional latent vector** and reconstructs the observation from that representation.
+| Forecast | +1 step | +5 steps | +10 steps |
+|---|---:|---:|---:|
+| Keep the last encoded state | 0.000922 | 0.020103 | 0.060511 |
+| Original LSTM | 0.001023 | 0.020654 | 0.061772 |
+| **MDN-RNN, mixture mean** | **0.000610** | **0.012439** | **0.036317** |
 
-### Reconstructions
+At ten steps the MDN-RNN reduced latent error by **40.0%** relative to keeping the last state. Two results limit that conclusion.
 
-![VAE reconstructions](assets/vae_reconstructions.png)
+- **Pixels tell a different story.** Copying the latest camera frame gave 0.004422 RGB error. Decoding the mixture forecast gave 0.006370. Even encoding and decoding the true future frame gave 0.005537. The VAE loses visible detail.
+- **Correct controls did little on moving drives.** Replacing each ten-action sequence with one from another time on the same drive gave 0.036158 latent error. The model can exploit recent motion. These rollouts give weak evidence that it can predict the consequences of a different steering decision.
 
-### Training history
+The original LSTM and the new MDN-RNN had different training data and objectives. This comparison cannot isolate the effect of the mixture head.
 
-![VAE training history](assets/vae_training_history.png)
+[All 2,160 window and horizon measurements](results/windows.csv) · [Errors and paired intervals](results/prediction_summary.json) · [Training history](results/training.csv)
 
-### Latent Space
-![VAE latent space](assets/vae_latent_space.jpg)
+### Driving the car
 
-## Repository
+All policies drove the same 12 track seeds for 1,000 steps each in Gymnasium CarRacing-v3. Higher return is better. The three learned controllers received camera images and, when applicable, their own recurrent memory.
 
-```text
-src/
-├── data/
-│   ├── collect.py
-│   ├── dataset.py
-│   ├── encode_dataset.py
-│   └── rnn_dataset.py
-├── models/
-│   ├── vae.py
-│   └── rnn.py
-├── training/
-│   ├── train_vae.py
-│   └── train_rnn.py
-└── visualization/
-    ├── view_episode.py
-    └── visualize_vae.py
-notebooks/
-└── VAE_final.ipynb
-assets/
-```
+| Driver | Mean return | Sample SD |
+|---|---:|---:|
+| Random controls | −31.7 | 3.9 |
+| Vision alone | 226.2 | 218.9 |
+| Vision + untrained recurrent memory | 246.7 | 122.6 |
+| **Vision + learned recurrent memory** | **406.1** | **224.9** |
+| Demonstrator with access to track geometry | 636.7 | 61.2 |
 
-The RNN dataset, model, and training files are placeholders for the next stage.
-Each Python package also contains an `__init__.py` file.
+The mean paired advantage over vision alone was **179.9 points** with a 95% track bootstrap interval of **40.6 to 330.6**. Against equal-sized untrained memory, the advantage was **159.4 points** with an interval of **8.1 to 317.5**. These estimates describe one training run and a small set of tracks.
 
-Run commands from the repository root so imports and relative data paths resolve:
+[Per-track returns](results/driving_test.csv) · [Paired comparisons](results/driving_summary.json) · [Actions and rewards](results/control_traces.npz)
+
+## Run locally
+
+Use Python 3.12. The trained weights and two short test windows are included. The loader reads the two VAE parts automatically.
 
 ```bash
-python -m src.data.collect
-python -m src.data.dataset
-python -m src.visualization.view_episode
+git clone https://github.com/bhargav-chataut/world_model_2018.git
+cd world_model_2018
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+python -m src.wm2018
 ```
 
-The episode viewer expects `episode.npz` in the working directory and writes `ep.gif`.
-Training, encoding, and VAE visualization expose functions to import:
+On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. The first run verifies the weights, checks predictions against the published measurements and writes both figures under `run/`.
 
-```python
-from src.training.train_vae import train
-from src.data.encode_dataset import encode_dataset
-from src.visualization.visualize_vae import show_checkpoint_reconstructions
+```bash
+# Drive one track from pixels, with no display required
+python -m src.wm2018 --drive 8008
+
+# Check the model, data alignment, controller history and published results
+python -m unittest discover -s tests -v
+
+# Regenerate the full evaluation in a fresh directory
+python -m src.wm2018 --benchmark --workers 3 --out run/reproduction
 ```
 
-The notebook in `notebooks/VAE_final.ipynb` runs in Colab and changes to the
-cloned repository root before importing these packages. For local notebook use,
-set the working directory to the repository root before running imports.
+## How the system works
 
-## Research direction and paper credit
+1. A [convolutional VAE](src/models/vae.py) compresses a 64 × 64 RGB observation into 32 latent means.
+2. The [original LSTM](src/models/rnn.py) predicts a single next state. The [MDN-RNN](src/wm2018/mixture.py) predicts five Gaussian components for each latent change.
+3. A [linear controller](src/wm2018/controller.py) maps the current 32 values and 256 memory values into steering, gas and brake. Its 867 parameters were fitted by imitation. It uses the memory before processing the current action.
 
-This project is a from-scratch reimplementation of **[World Models](https://arxiv.org/abs/1803.10122)** by David Ha and Jürgen Schmidhuber (2018). The original paper introduced the VAE + MDN-RNN + controller framework that this project follows. My implementation is focused on understanding each component directly, reproducing the core pipeline in CarRacing, and then examining the learned latent representations and visual predictions to better understand where the model succeeds and where prediction errors accumulate.
+This is an independent CarRacing experiment inspired by [World Models](https://arxiv.org/abs/1803.10122) by David Ha and Jürgen Schmidhuber. The original paper used evolutionary optimization. This implementation uses demonstrations and ridge regression. The controller acts directly from its features without searching imagined trajectories.
 
-The next stage is to learn action-conditioned latent dynamics with an MDN-RNN, then evaluate how accurately predicted latent states can be rolled forward and decoded into visual future observations.
-
-## Keywords
-
-World models, variational autoencoder (VAE), mixture density network recurrent neural network (MDN-RNN), explainable AI, latent dynamics, representation learning, visual control.
+[Training and evaluation details](EXPERIMENT.md) · [VAE notebook](notebooks/VAE_final.ipynb) · [Reconstructions](assets/vae_reconstructions.png) · [VAE training](assets/vae_training_history.png) · [Latent space](assets/vae_latent_space.jpg) · [MIT license](LICENSE)

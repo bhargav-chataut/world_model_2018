@@ -100,10 +100,14 @@ def load_rnn_datasets(
         Path(latent_dir).glob("episode_*.npz")
     )
 
+    if len(episode_files) < 2 or not 0 < val_split < 1:
+        raise ValueError("Use at least two episodes and a validation fraction between zero and one.")
+
     split_index = int(
         len(episode_files) * (1 - val_split)
     )
 
+    split_index = max(1, split_index)
     train_files = episode_files[:split_index]
     val_files = episode_files[split_index:]
 
@@ -121,11 +125,13 @@ def load_rnn_datasets(
 
 if __name__ == "__main__":
 
-    dataset = RNNDataset(
+    dataset, validation = load_rnn_datasets(
         latent_dir="latent_data",
         sequence_length=32
     )
 
+    if not len(dataset):
+        raise ValueError("No training sequence fits. Shorten sequence_length.")
     print("Number of sequences:", len(dataset))
 
     inputs, targets = dataset[0]

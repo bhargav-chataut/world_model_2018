@@ -9,12 +9,24 @@ Output: encoded .npz files with mu and log_var values.
     actions: (N, 3) float32 array of actions
 """
 
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from src.models.vae import VAE
+
+
+def checkpoint_source(path):
+    """Allow the published two-part VAE and ordinary local training checkpoints."""
+    path = Path(path)
+    if path.exists():
+        return path
+    parts = [path.with_name(path.name + suffix) for suffix in (".001", ".002")]
+    if all(part.is_file() for part in parts):
+        return BytesIO(b"".join(part.read_bytes() for part in parts))
+    raise FileNotFoundError(f"Missing checkpoint or parts .001 and .002 for {path}")
 
 
 def load_vae(checkpoint_path, device):
@@ -29,7 +41,7 @@ def load_vae(checkpoint_path, device):
         Trained VAE model.
     """
     checkpoint = torch.load(
-        checkpoint_path,
+        checkpoint_source(checkpoint_path),
         map_location=device,
         weights_only=True,
     )
