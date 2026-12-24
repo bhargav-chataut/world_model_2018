@@ -1,14 +1,17 @@
 # World Models · CarRacing
 
-**Does learning to predict the next frame help a car steer?**
+**Does learning to predict the road ahead help a car steer?**
 
 On 12 held-out tracks, a controller with learned memory averaged **406.1 points**, compared with **226.2** from the current image alone. The memory controller won 8 of 12 comparisons. Its worst drive scored just 55.6.
 
 [Open the experiment in Colab](https://colab.research.google.com/github/bhargav-chataut/world_model_2018/blob/main/notebooks/Drive_and_predict.ipynb) · [Run locally](#run-locally) · [Read the protocol](EXPERIMENT.md) · [Inspect every drive](results/driving_test.csv)
 
-![A 1, 5 and 10 step comparison of the real road, the VAE reconstruction, the original LSTM and the MDN-RNN on track 8008](assets/forecast_90.png)
+> [!NOTE]
+> **CarRacing experiment complete.** The trained models, forecast replays and driving results are included. This independent adaptation [changes the prediction target and controller training](#what-changed-from-the-2018-paper). The scores apply to this setup and are not directly comparable with the paper’s results.
 
-On track 8008 the road straightens. The original LSTM keeps predicting a bend. The mixture model follows the change. The [second example](assets/forecast_50.png) shows a failure where simply keeping the last encoded state works better than either model.
+![A 1, 5 and 10 step comparison of the real road, the VAE reconstruction, the baseline LSTM and the MDN-RNN on track 8008](assets/forecast_90.png)
+
+On track 8008 the road straightens. The baseline LSTM keeps predicting a bend. The mixture model follows the change. The [second example](assets/forecast_50.png) shows a failure where simply keeping the last encoded state works better than either model.
 
 ## Results
 
@@ -21,7 +24,7 @@ Each model gets 32 frames of history and the next ten recorded actions. After th
 | Forecast | +1 step | +5 steps | +10 steps |
 |---|---:|---:|---:|
 | Keep the last encoded state | 0.000922 | 0.020103 | 0.060511 |
-| Original LSTM | 0.001023 | 0.020654 | 0.061772 |
+| Baseline LSTM | 0.001023 | 0.020654 | 0.061772 |
 | **MDN-RNN, mixture mean** | **0.000610** | **0.012439** | **0.036317** |
 
 At ten steps the MDN-RNN reduced latent error by **40.0%** relative to keeping the last state. Two results limit that conclusion.
@@ -29,7 +32,7 @@ At ten steps the MDN-RNN reduced latent error by **40.0%** relative to keeping t
 - **Pixels tell a different story.** Copying the latest camera frame gave 0.004422 RGB error. Decoding the mixture forecast gave 0.006370. Even encoding and decoding the true future frame gave 0.005537. The VAE loses visible detail.
 - **Correct controls did little on moving drives.** Replacing each ten-action sequence with one from another time on the same drive gave 0.036158 latent error. The model can exploit recent motion. These rollouts give weak evidence that it can predict the consequences of a different steering decision.
 
-The original LSTM and the new MDN-RNN had different training data and objectives. This comparison cannot isolate the effect of the mixture head.
+The baseline LSTM and the MDN-RNN had different training data and objectives. This comparison cannot isolate the effect of the mixture head.
 
 [All 2,160 window and horizon measurements](results/windows.csv) · [Errors and paired intervals](results/prediction_summary.json) · [Training history](results/training.csv)
 
@@ -79,9 +82,22 @@ python -m src.wm2018 --benchmark --workers 3 --out run/reproduction
 ## How the system works
 
 1. A [convolutional VAE](src/models/vae.py) compresses a 64 × 64 RGB observation into 32 latent means.
-2. The [original LSTM](src/models/rnn.py) predicts a single next state. The [MDN-RNN](src/wm2018/mixture.py) predicts five Gaussian components for each latent change.
+2. The [baseline LSTM](src/models/rnn.py) predicts a single next state. The [MDN-RNN](src/wm2018/mixture.py) predicts five Gaussian components for each latent change.
 3. A [linear controller](src/wm2018/controller.py) maps the current 32 values and 256 memory values into steering, gas and brake. Its 867 parameters were fitted by imitation. It uses the memory before processing the current action.
 
-This is an independent CarRacing experiment inspired by [World Models](https://arxiv.org/abs/1803.10122) by David Ha and Jürgen Schmidhuber. The original paper used evolutionary optimization. This implementation uses demonstrations and ridge regression. The controller acts directly from its features without searching imagined trajectories.
+## What changed from the 2018 paper
+
+This project follows the vision, memory and controller design from [*World Models* by David Ha and Jürgen Schmidhuber](https://worldmodels.github.io/). Both systems use a 256-unit recurrent network, five Gaussian components per latent coordinate and a linear controller with 867 parameters.
+
+| Component | Original CarRacing experiment | This implementation |
+|---|---|---|
+| Prediction target | Distribution of the next latent state | Distribution of the change in each VAE mean, scaled using training data |
+| Dynamics training data | Random drives | 90 archived episodes and 20 perturbed demonstration drives |
+| Controller training | CMA-ES evolves weights to maximize driving reward | Behavioral cloning fits the controller to a demonstrator’s actions using ridge regression |
+| Evaluation | CarRacing-v0 | CarRacing-v3 on 12 held-out tracks, with vision-only and untrained-memory comparisons |
+
+**What the driver sees.** The demonstrator can read track geometry and speed to produce training labels. At test time the learned driver gets the camera image and its own memory. It chooses an action directly, without model predictive control (MPC).
+
+The [deterministic LSTM](src/models/rnn.py) remains a separate forecasting baseline. The learned-memory driver uses the [MDN-RNN](src/wm2018/mixture.py).
 
 [Training and evaluation details](EXPERIMENT.md) · [VAE notebook](notebooks/VAE_final.ipynb) · [Reconstructions](assets/vae_reconstructions.png) · [VAE training](assets/vae_training_history.png) · [Latent space](assets/vae_latent_space.jpg) · [MIT license](LICENSE)
